@@ -17,6 +17,9 @@ CONF_LOCAL_IP = "local_ip"
 
 SCAN_INTERVAL = timedelta(seconds=30)
 HEARTBEAT_INTERVAL = timedelta(seconds=50)
+# The spa display blinks the error code with the water temperature: an error
+# is kept until no frame has carried it for this long.
+ERROR_HOLD_TIME = timedelta(minutes=2)
 
 IDENTIFY_RETRIES = 10
 IDENTIFY_RETRY_DELAY = 2.0
