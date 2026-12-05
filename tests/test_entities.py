@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from espspapy import CommandError, Device, SpaStatus, TimerSlot
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import (
     ATTR_HVAC_ACTION,
     ATTR_HVAC_MODE,
@@ -43,9 +44,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
-from custom_components.purespa.const import DOMAIN
+from custom_components.purespa.const import DOMAIN, ERROR_HOLD_TIME, SCAN_INTERVAL
 
 from .conftest import STATUS, UID, setup_integration
 
@@ -269,3 +273,40 @@ async def test_temperature_unit(
     )
     mock_spa.async_set_unit.assert_awaited_once_with(True)
     assert hass.states.get(entity_id).state == "fahrenheit"
+
+
+async def test_blinking_error(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_spa: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test the error survives the frames where the display shows the temperature."""
+    error_frame = replace(STATUS, current_temperature=None, error_code="E90")
+    mock_spa.async_get_status.return_value = error_frame
+    await setup_integration(hass, mock_config_entry)
+
+    error = "sensor.pure_spa_error"
+    water = "sensor.pure_spa_water_temperature"
+    assert hass.states.get(error).state == "e90"
+    # No temperature known yet: the first frame only carries the error.
+    assert hass.states.get(water).state == "unknown"
+
+    async def _poll(status: SpaStatus, delay: timedelta) -> None:
+        mock_spa.async_get_status.return_value = status
+        freezer.tick(delay)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await _poll(STATUS, SCAN_INTERVAL)
+    assert hass.states.get(error).state == "e90"
+    assert hass.states.get(water).state == "30"
+
+    # The last known temperature is kept while the error is shown.
+    await _poll(error_frame, SCAN_INTERVAL)
+    assert hass.states.get(error).state == "e90"
+    assert hass.states.get(water).state == "30"
+
+    await _poll(STATUS, SCAN_INTERVAL)
+    await _poll(STATUS, ERROR_HOLD_TIME)
+    assert hass.states.get(error).state == "none"
