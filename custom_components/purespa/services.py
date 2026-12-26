@@ -6,13 +6,19 @@ from datetime import timedelta
 
 import voluptuous as vol
 from espspapy import Device
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_TEMPERATURE
+from homeassistant.const import ATTR_TEMPERATURE, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import (
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import CONF_UID, DOMAIN
 from .coordinator import PureSpaConfigEntry
 
 SERVICE_SET_TIMER = "set_timer"
@@ -63,9 +69,34 @@ def _get_entry(hass: HomeAssistant, call: ServiceCall) -> PureSpaConfigEntry:
     return entry
 
 
+async def _async_check_control(call: ServiceCall, entry: PureSpaConfigEntry) -> None:
+    """Require the right to control the spa when a user makes the call.
+
+    Home Assistant only checks permissions for entity actions: these ones target
+    a config entry. Calls without a user (automations) are allowed.
+    """
+    if call.context.user_id is None:
+        return
+    user = await call.hass.auth.async_get_user(call.context.user_id)
+    if user is None:
+        raise UnknownUser(context=call.context)
+    if user.is_admin:
+        return
+    entity_id = er.async_get(call.hass).async_get_entity_id(
+        Platform.CLIMATE, DOMAIN, f"{entry.data[CONF_UID]}_climate"
+    )
+    if entity_id is None or not user.permissions.check_entity(
+        entity_id, POLICY_CONTROL
+    ):
+        raise Unauthorized(
+            context=call.context, entity_id=entity_id, permission=POLICY_CONTROL
+        )
+
+
 async def _async_set_timer(call: ServiceCall) -> None:
     """Run the filter, heater or sanitizer for some hours, now or later."""
     entry = _get_entry(call.hass, call)
+    await _async_check_control(call, entry)
     device = TIMER_DEVICES[call.data[ATTR_DEVICE]]
     temperature: int | None = call.data.get(ATTR_TEMPERATURE)
     if temperature is not None and device is not Device.HEATER:
@@ -80,6 +111,7 @@ async def _async_set_timer(call: ServiceCall) -> None:
 async def _async_clear_timer(call: ServiceCall) -> None:
     """Clear the timers of the filter, heater or sanitizer."""
     entry = _get_entry(call.hass, call)
+    await _async_check_control(call, entry)
     await entry.runtime_data.async_clear_timer(TIMER_DEVICES[call.data[ATTR_DEVICE]])
 
 

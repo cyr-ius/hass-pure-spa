@@ -8,9 +8,15 @@ from unittest.mock import MagicMock
 import pytest
 from espspapy import CommandError, Device
 from homeassistant.const import ATTR_TEMPERATURE
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry, MockUser
 
 from custom_components.purespa.const import DOMAIN
 from custom_components.purespa.services import (
@@ -145,3 +151,93 @@ async def test_timer_command_error(
             },
         )
     assert err.value.translation_key == "command_failed"
+
+
+TIMER_CALLS = [
+    (SERVICE_SET_TIMER, {ATTR_HOURS: 3}, "async_set_filter_timer"),
+    (SERVICE_CLEAR_TIMER, {}, "async_clear_timer"),
+]
+
+
+async def _call_as(
+    hass: HomeAssistant, user_id: str, service: str, entry_id: str, extra: dict
+) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        service,
+        {ATTR_CONFIG_ENTRY_ID: entry_id, ATTR_DEVICE: "filter", **extra},
+        blocking=True,
+        context=Context(user_id=user_id),
+    )
+
+
+@pytest.mark.parametrize(("service", "extra", "method"), TIMER_CALLS)
+async def test_read_only_user_refused(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_spa: MagicMock,
+    hass_read_only_user: MockUser,
+    service: str,
+    extra: dict,
+    method: str,
+) -> None:
+    """A user who cannot control the spa cannot change its timers."""
+    await setup_integration(hass, mock_config_entry)
+    with pytest.raises(Unauthorized):
+        await _call_as(
+            hass, hass_read_only_user.id, service, mock_config_entry.entry_id, extra
+        )
+    getattr(mock_spa, method).assert_not_called()
+
+
+@pytest.mark.parametrize(("service", "extra", "method"), TIMER_CALLS)
+async def test_unknown_user_refused(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_spa: MagicMock,
+    service: str,
+    extra: dict,
+    method: str,
+) -> None:
+    """A call made by a user that no longer exists is refused."""
+    await setup_integration(hass, mock_config_entry)
+    with pytest.raises(UnknownUser):
+        await _call_as(hass, "missing", service, mock_config_entry.entry_id, extra)
+    getattr(mock_spa, method).assert_not_called()
+
+
+@pytest.mark.parametrize(("service", "extra", "method"), TIMER_CALLS)
+@pytest.mark.parametrize("group", ["system-admin", "system-users"])
+async def test_users_with_control_allowed(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_spa: MagicMock,
+    hass_admin_user: MockUser,
+    group: str,
+    service: str,
+    extra: dict,
+    method: str,
+) -> None:
+    """Administrators and regular users can change the timers."""
+    await setup_integration(hass, mock_config_entry)
+    user = await hass.auth.async_create_user("Test", group_ids=[group])
+    await _call_as(hass, user.id, service, mock_config_entry.entry_id, extra)
+    getattr(mock_spa, method).assert_awaited_once()
+
+
+async def test_user_refused_without_climate_entity(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_spa: MagicMock,
+    hass_admin_user: MockUser,
+) -> None:
+    """Without an entity to check, only administrators are allowed."""
+    await setup_integration(hass, mock_config_entry)
+    # The first user created would be the owner: hass_admin_user comes first.
+    user = await hass.auth.async_create_user("Test", group_ids=["system-users"])
+    er.async_get(hass).async_remove("climate.pure_spa")
+    with pytest.raises(Unauthorized):
+        await _call_as(
+            hass, user.id, SERVICE_CLEAR_TIMER, mock_config_entry.entry_id, {}
+        )
+    mock_spa.async_clear_timer.assert_not_called()
