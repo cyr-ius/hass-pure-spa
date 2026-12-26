@@ -78,18 +78,18 @@ body:
     attributes:
       label: Diagnostics file / Fichier de diagnostic
       description: |
-        Settings → Devices & services → Pure Spa → ⋮ → Download diagnostics, then drag and drop the file here. Sensitive data is redacted.
-        Paramètres → Appareils et services → Pure Spa → ⋮ → Télécharger les diagnostics, puis glissez-déposez le fichier ici. Les données sensibles sont masquées.
+        Optional, if your version offers it: Settings → Devices & services → Pure Spa → ⋮ → Download diagnostics. Check the file for personal data before attaching it: this issue is public.
+        Facultatif, si votre version le propose : Paramètres → Appareils et services → Pure Spa → ⋮ → Télécharger les diagnostics. Vérifiez que le fichier ne contient pas de données personnelles avant de le joindre : cette issue est publique.
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: logs
     attributes:
       label: Debug logs / Journaux de débogage
       description: |
-        Enable debug logging on the integration, reproduce the problem, then paste the relevant logs.
-        Activez la journalisation de débogage sur l'intégration, reproduisez le problème, puis collez les journaux pertinents.
+        Enable debug logging on the integration, reproduce the problem, then paste the relevant logs. This issue is public: first mask the spa uid, the MAC addresses and the IP addresses, including in the hexadecimal ESP-Touch answers.
+        Activez la journalisation de débogage sur l'intégration, reproduisez le problème, puis collez les journaux pertinents. Cette issue est publique : masquez d'abord l'uid du spa, les MAC et les IP, y compris dans les réponses ESP-Touch en hexadécimal.
       render: text
 
   - type: textarea
