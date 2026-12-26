@@ -10,7 +10,7 @@ import pytest
 from espspapy import SpaInfo, SpaStatus
 from homeassistant.const import CONF_HOST, CONF_MAC
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.purespa.const import CONF_UID, DOMAIN
 
@@ -36,11 +36,6 @@ STATUS = SpaStatus(
     heater_delay_hours=None,
     raw="",
 )
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Enable the custom integration in every test."""
 
 
 @pytest.fixture
