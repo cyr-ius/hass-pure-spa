@@ -24,6 +24,10 @@ test = [
 
 [tool.uv]
 package = false
+# orjson has unpatched vulnerabilities and no fixed release. Home Assistant
+# installs meteorjson, a patched fork that takes over every `import orjson`.
+# meteorjson is maintained until 2027-05-31: follow what Home Assistant does then.
+exclude-dependencies = ["orjson"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
